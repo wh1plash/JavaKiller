@@ -1,25 +1,33 @@
 //go:build windows
 
-package main
+// Package disk provides platform-specific disk space inspection adapters.
+package disk
 
 import (
 	"fmt"
 	"syscall"
 	"unsafe"
+
+	"JavaKiller/internal/domain"
 )
 
-type diskChecker struct {
+var _ domain.DiskSpaceChecker = (*Checker)(nil)
+
+// Checker retrieves free disk space on Windows using kernel32 GetDiskFreeSpaceExW.
+type Checker struct {
 	proc *syscall.LazyProc
 }
 
-func newDiskChecker() *diskChecker {
-	return &diskChecker{
+// NewChecker creates a Windows disk space checker.
+func NewChecker() *Checker {
+	return &Checker{
 		proc: syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW"),
 	}
 }
 
-func (d *diskChecker) freeSpaceGB(drive string) (uint64, error) {
-	if err := d.proc.Find(); err != nil {
+// FreeSpaceGB returns the available free disk space for the specified drive letter in GiB.
+func (c *Checker) FreeSpaceGB(drive string) (uint64, error) {
+	if err := c.proc.Find(); err != nil {
 		return 0, fmt.Errorf("find GetDiskFreeSpaceExW: %w", err)
 	}
 
@@ -29,7 +37,7 @@ func (d *diskChecker) freeSpaceGB(drive string) (uint64, error) {
 	}
 
 	var freeBytes, totalBytes, totalFreeBytes uint64
-	ret, _, callErr := d.proc.Call(
+	ret, _, callErr := c.proc.Call(
 		uintptr(unsafe.Pointer(drivePath)),
 		uintptr(unsafe.Pointer(&freeBytes)),
 		uintptr(unsafe.Pointer(&totalBytes)),

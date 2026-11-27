@@ -1,4 +1,4 @@
-package main
+package logger
 
 import (
 	"bytes"
@@ -25,26 +25,22 @@ func TestRotatingFileWriterDailyAndSizeRotation(t *testing.T) {
 		return currentTime
 	}
 
-	w, err := newRotatingFileWriterWithBytes(dir, "javakiller", 50, now)
+	w, err := NewRotatingFileWriterWithBytes(dir, "javakiller", 50, now)
 	if err != nil {
-		t.Fatalf("newRotatingFileWriterWithBytes error: %v", err)
+		t.Fatalf("NewRotatingFileWriterWithBytes error: %v", err)
 	}
 	defer w.Close()
 
-	// Write 30 bytes -> stays in javakiller_2026-11-27.log
 	if _, err := w.Write([]byte(strings.Repeat("a", 30))); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
-	// Write 30 bytes -> exceeds 50 bytes, rotates to javakiller_2026-11-27_001.log
 	if _, err := w.Write([]byte(strings.Repeat("b", 30))); err != nil {
 		t.Fatalf("second write: %v", err)
 	}
-	// Write 30 bytes -> exceeds 50 bytes, rotates to javakiller_2026-11-27_002.log
 	if _, err := w.Write([]byte(strings.Repeat("c", 30))); err != nil {
 		t.Fatalf("third write: %v", err)
 	}
 
-	// Advance to next day -> rotates to javakiller_2026-11-28.log
 	clockMu.Lock()
 	currentTime = time.Date(2026, 11, 28, 0, 1, 0, 0, time.UTC)
 	clockMu.Unlock()
@@ -52,7 +48,6 @@ func TestRotatingFileWriterDailyAndSizeRotation(t *testing.T) {
 	if _, err := w.Write([]byte(strings.Repeat("d", 25))); err != nil {
 		t.Fatalf("next day write: %v", err)
 	}
-
 	if err := w.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -82,7 +77,6 @@ func TestRotatingFileWriterResumesOnRestart(t *testing.T) {
 	fixedTime := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	now := func() time.Time { return fixedTime }
 
-	// Simulate existing full base file and partially filled _001 file.
 	if err := os.WriteFile(filepath.Join(dir, "javakiller_2026-11-27.log"), []byte(strings.Repeat("x", 50)), 0o644); err != nil {
 		t.Fatalf("seed base file: %v", err)
 	}
@@ -90,17 +84,15 @@ func TestRotatingFileWriterResumesOnRestart(t *testing.T) {
 		t.Fatalf("seed _001 file: %v", err)
 	}
 
-	w, err := newRotatingFileWriterWithBytes(dir, "javakiller", 50, now)
+	w, err := NewRotatingFileWriterWithBytes(dir, "javakiller", 50, now)
 	if err != nil {
 		t.Fatalf("reopen writer: %v", err)
 	}
 	defer w.Close()
 
-	// Should append to _001 (20 + 20 <= 50).
 	if _, err := w.Write([]byte(strings.Repeat("z", 20))); err != nil {
 		t.Fatalf("write append: %v", err)
 	}
-	// Next write (40 + 20 > 50) should rotate to _002.
 	if _, err := w.Write([]byte(strings.Repeat("w", 20))); err != nil {
 		t.Fatalf("write rotate: %v", err)
 	}
@@ -132,7 +124,7 @@ func TestRotatingFileWriterConcurrentWrites(t *testing.T) {
 	dir := t.TempDir()
 	now := func() time.Time { return time.Date(2026, 11, 27, 15, 0, 0, 0, time.UTC) }
 
-	w, err := newRotatingFileWriterWithBytes(dir, "javakiller", 256, now)
+	w, err := NewRotatingFileWriterWithBytes(dir, "javakiller", 256, now)
 	if err != nil {
 		t.Fatalf("create writer: %v", err)
 	}
@@ -183,7 +175,7 @@ func TestRotatingFileWriterConcurrentWrites(t *testing.T) {
 	}
 }
 
-func TestNewAppLoggerFormats(t *testing.T) {
+func TestNewLoggerFormats(t *testing.T) {
 	t.Parallel()
 
 	fixedTime := time.Date(2026, 11, 27, 11, 28, 5, 0, time.UTC)
@@ -193,17 +185,17 @@ func TestNewAppLoggerFormats(t *testing.T) {
 
 		dir := t.TempDir()
 		var console bytes.Buffer
-		logger, closer, err := newAppLogger(config{
-			appLogDir:       dir,
-			appLogMaxSizeMB: 10,
-			appLogLevel:     slog.LevelInfo,
-			appLogFormat:    "text",
+		log, closer, err := New(Config{
+			Dir:       dir,
+			MaxSizeMB: 10,
+			Level:     slog.LevelInfo,
+			Format:    "text",
 		}, &console, func() time.Time { return fixedTime })
 		if err != nil {
-			t.Fatalf("newAppLogger error: %v", err)
+			t.Fatalf("New error: %v", err)
 		}
 
-		logger.Info("hello logger", "drive", "C")
+		log.Info("hello logger", "drive", "C")
 		if err := closer.Close(); err != nil {
 			t.Fatalf("close logger: %v", err)
 		}
@@ -225,17 +217,17 @@ func TestNewAppLoggerFormats(t *testing.T) {
 
 		dir := t.TempDir()
 		var console bytes.Buffer
-		logger, closer, err := newAppLogger(config{
-			appLogDir:       dir,
-			appLogMaxSizeMB: 10,
-			appLogLevel:     slog.LevelInfo,
-			appLogFormat:    "json",
+		log, closer, err := New(Config{
+			Dir:       dir,
+			MaxSizeMB: 10,
+			Level:     slog.LevelInfo,
+			Format:    "json",
 		}, &console, func() time.Time { return fixedTime })
 		if err != nil {
-			t.Fatalf("newAppLogger error: %v", err)
+			t.Fatalf("New error: %v", err)
 		}
 
-		logger.Warn("low disk", "free_gb", 9)
+		log.Warn("low disk", "free_gb", 9)
 		if err := closer.Close(); err != nil {
 			t.Fatalf("close logger: %v", err)
 		}

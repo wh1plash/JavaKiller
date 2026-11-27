@@ -10,7 +10,20 @@
       ],
       "work_dir": "C:\\ST\\APP\\glassfish-4.1.2\\glassfish\\bin",
       "wait": true,
-      "timeout": "2m",
+      "timeout": "4m",
+      "delay_after": "0s"
+    },
+    {
+      "name": "glassfish-domain2",
+      "enabled": true,
+      "command": "C:\\ST\\APP\\glassfish-4.1.2\\glassfish\\bin\\asadmin.bat",
+      "args": [
+        "start-domain",
+        "domain2"
+      ],
+      "work_dir": "C:\\ST\\APP\\glassfish-4.1.2\\glassfish\\bin",
+      "wait": true,
+      "timeout": "4m",
       "delay_after": "0s"
     }
   ]

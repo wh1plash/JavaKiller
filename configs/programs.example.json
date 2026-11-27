@@ -1,0 +1,17 @@
+{
+  "programs": [
+    {
+      "name": "glassfish-domain1",
+      "enabled": true,
+      "command": "C:\\ST\\APP\\glassfish-4.1.2\\glassfish\\bin\\asadmin.bat",
+      "args": [
+        "start-domain",
+        "domain1"
+      ],
+      "work_dir": "C:\\ST\\APP\\glassfish-4.1.2\\glassfish\\bin",
+      "wait": true,
+      "timeout": "2m",
+      "delay_after": "0s"
+    }
+  ]
+}

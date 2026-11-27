@@ -1,4 +1,6 @@
-package main
+// Package config handles loading and validating application configuration
+// from .env files, process environment variables, and programs.json.
+package config
 
 import (
 	"bufio"
@@ -31,32 +33,33 @@ const (
 	defaultProgramsConfig      = "programs.json"
 )
 
-type config struct {
-	serverName          string
-	drive               string
-	thresholdGB         uint64
-	alertThresholdGB    uint64
-	checkInterval       time.Duration
-	commandTimeout      time.Duration
-	telegramTimeout     time.Duration
-	telegramToken       string
-	telegramChatID      string
-	logDirs             []string
-	logMaxAge           time.Duration
-	logFilePatterns     []string
-	logCleanupRecursive bool
-	appLogDir           string
-	appLogMaxSizeMB     int64
-	appLogLevel         slog.Level
-	appLogFormat        string
-	programsConfigPath  string
+// Config holds all validated runtime settings for JavaKiller.
+type Config struct {
+	ServerName          string
+	Drive               string
+	ThresholdGB         uint64
+	AlertThresholdGB    uint64
+	CheckInterval       time.Duration
+	CommandTimeout      time.Duration
+	TelegramTimeout     time.Duration
+	TelegramToken       string
+	TelegramChatID      string
+	LogDirs             []string
+	LogMaxAge           time.Duration
+	LogFilePatterns     []string
+	LogCleanupRecursive bool
+	AppLogDir           string
+	AppLogMaxSizeMB     int64
+	AppLogLevel         slog.Level
+	AppLogFormat        string
+	ProgramsConfigPath  string
 }
 
-// loadDotEnv loads environment variables from the first existing .env file
+// LoadDotEnv loads environment variables from the first existing .env file
 // found in the current working directory or next to the executable.
 // It returns the path of the loaded .env file (or empty string if none was found).
 // Existing process environment variables are never overwritten.
-func loadDotEnv() (string, error) {
+func LoadDotEnv() (string, error) {
 	for _, envPath := range candidateEnvPaths() {
 		err := loadDotEnvFile(envPath)
 		if err == nil {
@@ -96,7 +99,7 @@ func loadDotEnvFile(filePath string) error {
 	}
 	defer f.Close()
 
-	values, err := parseDotEnv(f)
+	values, err := ParseDotEnv(f)
 	if err != nil {
 		return err
 	}
@@ -112,9 +115,9 @@ func loadDotEnvFile(filePath string) error {
 	return nil
 }
 
-// parseDotEnv parses KEY=VALUE lines without interpreting backslash escapes
+// ParseDotEnv parses KEY=VALUE lines without interpreting backslash escapes
 // inside quotes, preserving Windows paths such as "C:\new\tomcat\logs".
-func parseDotEnv(r io.Reader) (map[string]string, error) {
+func ParseDotEnv(r io.Reader) (map[string]string, error) {
 	values := make(map[string]string)
 	scanner := bufio.NewScanner(r)
 	lineNum := 0
@@ -180,11 +183,14 @@ func parseEnvValue(raw string) string {
 	return s
 }
 
-func loadConfig(baseDir string) (config, error) {
-	return loadConfigFromLookup(baseDir, os.LookupEnv)
+// Load reads and validates application configuration from process environment variables.
+// Relative paths for log directory and programs config are resolved relative to baseDir.
+func Load(baseDir string) (Config, error) {
+	return LoadFromLookup(baseDir, os.LookupEnv)
 }
 
-func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (config, error) {
+// LoadFromLookup reads and validates application configuration using a custom lookup function.
+func LoadFromLookup(baseDir string, lookup func(string) (string, bool)) (Config, error) {
 	get := func(key string) string {
 		v, _ := lookup(key)
 		return strings.TrimSpace(v)
@@ -194,41 +200,41 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 	if v := get("DRIVE_LETTER"); v != "" {
 		drive = strings.TrimRight(v, ":\\/")
 		if drive == "" {
-			return config{}, fmt.Errorf("invalid DRIVE_LETTER %q", v)
+			return Config{}, fmt.Errorf("invalid DRIVE_LETTER %q", v)
 		}
 	}
 
 	thresholdGB, err := parseUint64Env(get("THRESHOLD_GB"), defaultThresholdGB, "THRESHOLD_GB")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	alertThresholdGB, err := parseUint64Env(get("ALERT_THRESHOLD_GB"), defaultAlertThresholdGB, "ALERT_THRESHOLD_GB")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	checkInterval, err := parseDurationEnv(get("CHECK_INTERVAL"), defaultCheckInterval, "CHECK_INTERVAL")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	commandTimeout, err := parseDurationEnv(get("COMMAND_TIMEOUT"), defaultCommandTimeout, "COMMAND_TIMEOUT")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	telegramTimeout, err := parseDurationEnv(get("TELEGRAM_TIMEOUT"), defaultTelegramTimeout, "TELEGRAM_TIMEOUT")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	logMaxAgeDays, err := parseUint64Env(get("LOG_MAX_AGE_DAYS"), defaultLogMaxAgeDays, "LOG_MAX_AGE_DAYS")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 	if logMaxAgeDays == 0 {
-		return config{}, errors.New("LOG_MAX_AGE_DAYS must be greater than 0")
+		return Config{}, errors.New("LOG_MAX_AGE_DAYS must be greater than 0")
 	}
 
 	logDirs := parseSemicolonList(get("LOG_DIRS"))
@@ -239,11 +245,11 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 	}
 	logFilePatterns := parseSemicolonList(rawPatterns)
 	if len(logFilePatterns) == 0 {
-		return config{}, errors.New("LOG_FILE_PATTERN must not be empty")
+		return Config{}, errors.New("LOG_FILE_PATTERN must not be empty")
 	}
 	for _, p := range logFilePatterns {
 		if _, err := path.Match(strings.ToLower(p), "test"); err != nil {
-			return config{}, fmt.Errorf("invalid LOG_FILE_PATTERN %q: %w", p, err)
+			return Config{}, fmt.Errorf("invalid LOG_FILE_PATTERN %q: %w", p, err)
 		}
 	}
 
@@ -251,7 +257,7 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 	if v := get("LOG_CLEANUP_RECURSIVE"); v != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
-			return config{}, fmt.Errorf("invalid LOG_CLEANUP_RECURSIVE %q: %w", v, err)
+			return Config{}, fmt.Errorf("invalid LOG_CLEANUP_RECURSIVE %q: %w", v, err)
 		}
 		recursive = parsed
 	}
@@ -264,15 +270,15 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 
 	appLogMaxSizeMB, err := parseUint64Env(get("APP_LOG_MAX_SIZE_MB"), defaultAppLogMaxSizeMB, "APP_LOG_MAX_SIZE_MB")
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 	if appLogMaxSizeMB == 0 {
-		return config{}, errors.New("APP_LOG_MAX_SIZE_MB must be greater than 0")
+		return Config{}, errors.New("APP_LOG_MAX_SIZE_MB must be greater than 0")
 	}
 
 	appLogLevel, err := parseLogLevel(get("APP_LOG_LEVEL"), defaultAppLogLevel)
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
 
 	appLogFormat := strings.ToLower(get("APP_LOG_FORMAT"))
@@ -280,7 +286,7 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 		appLogFormat = defaultAppLogFormat
 	}
 	if appLogFormat != "text" && appLogFormat != "json" {
-		return config{}, fmt.Errorf("invalid APP_LOG_FORMAT %q (expected text or json)", appLogFormat)
+		return Config{}, fmt.Errorf("invalid APP_LOG_FORMAT %q (expected text or json)", appLogFormat)
 	}
 
 	programsConfigPath := get("PROGRAMS_CONFIG")
@@ -298,25 +304,25 @@ func loadConfigFromLookup(baseDir string, lookup func(string) (string, bool)) (c
 		}
 	}
 
-	return config{
-		serverName:          serverName,
-		drive:               drive,
-		thresholdGB:         thresholdGB,
-		alertThresholdGB:    alertThresholdGB,
-		checkInterval:       checkInterval,
-		commandTimeout:      commandTimeout,
-		telegramTimeout:     telegramTimeout,
-		telegramToken:       get("TELEGRAM_TOKEN"),
-		telegramChatID:      get("TELEGRAM_CHAT_ID"),
-		logDirs:             logDirs,
-		logMaxAge:           time.Duration(logMaxAgeDays) * 24 * time.Hour,
-		logFilePatterns:     logFilePatterns,
-		logCleanupRecursive: recursive,
-		appLogDir:           appLogDir,
-		appLogMaxSizeMB:     int64(appLogMaxSizeMB),
-		appLogLevel:         appLogLevel,
-		appLogFormat:        appLogFormat,
-		programsConfigPath:  programsConfigPath,
+	return Config{
+		ServerName:          serverName,
+		Drive:               drive,
+		ThresholdGB:         thresholdGB,
+		AlertThresholdGB:    alertThresholdGB,
+		CheckInterval:       checkInterval,
+		CommandTimeout:      commandTimeout,
+		TelegramTimeout:     telegramTimeout,
+		TelegramToken:       get("TELEGRAM_TOKEN"),
+		TelegramChatID:      get("TELEGRAM_CHAT_ID"),
+		LogDirs:             logDirs,
+		LogMaxAge:           time.Duration(logMaxAgeDays) * 24 * time.Hour,
+		LogFilePatterns:     logFilePatterns,
+		LogCleanupRecursive: recursive,
+		AppLogDir:           appLogDir,
+		AppLogMaxSizeMB:     int64(appLogMaxSizeMB),
+		AppLogLevel:         appLogLevel,
+		AppLogFormat:        appLogFormat,
+		ProgramsConfigPath:  programsConfigPath,
 	}, nil
 }
 

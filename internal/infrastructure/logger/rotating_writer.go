@@ -1,10 +1,9 @@
-package main
+// Package logger provides structured logging with daily and size-based file rotation.
+package logger
 
 import (
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,11 +13,13 @@ import (
 )
 
 const (
-	logDateLayout       = "2006-01-02"
-	defaultAppLogPrefix = "javakiller"
+	logDateLayout = "2006-01-02"
+	defaultPrefix = "javakiller"
 )
 
-type rotatingFileWriter struct {
+// RotatingFileWriter is a concurrency-safe io.WriteCloser that rotates log files
+// daily (embedding YYYY-MM-DD in the filename) and whenever a file exceeds MaxBytes.
+type RotatingFileWriter struct {
 	mu           sync.Mutex
 	dir          string
 	prefix       string
@@ -30,16 +31,18 @@ type rotatingFileWriter struct {
 	currentSize  int64
 }
 
-func newRotatingFileWriter(dir, prefix string, maxSizeMB int64, now func() time.Time) (*rotatingFileWriter, error) {
-	return newRotatingFileWriterWithBytes(dir, prefix, maxSizeMB*1024*1024, now)
+// NewRotatingFileWriter creates a RotatingFileWriter with a megabyte size threshold.
+func NewRotatingFileWriter(dir, prefix string, maxSizeMB int64, now func() time.Time) (*RotatingFileWriter, error) {
+	return NewRotatingFileWriterWithBytes(dir, prefix, maxSizeMB*1024*1024, now)
 }
 
-func newRotatingFileWriterWithBytes(dir, prefix string, maxBytes int64, now func() time.Time) (*rotatingFileWriter, error) {
+// NewRotatingFileWriterWithBytes creates a RotatingFileWriter with an exact byte threshold.
+func NewRotatingFileWriterWithBytes(dir, prefix string, maxBytes int64, now func() time.Time) (*RotatingFileWriter, error) {
 	if dir == "" {
 		return nil, errors.New("log directory must not be empty")
 	}
 	if prefix == "" {
-		prefix = defaultAppLogPrefix
+		prefix = defaultPrefix
 	}
 	if maxBytes <= 0 {
 		return nil, errors.New("log max bytes must be greater than 0")
@@ -52,7 +55,7 @@ func newRotatingFileWriterWithBytes(dir, prefix string, maxBytes int64, now func
 		return nil, fmt.Errorf("create log directory %q: %w", dir, err)
 	}
 
-	w := &rotatingFileWriter{
+	w := &RotatingFileWriter{
 		dir:      dir,
 		prefix:   prefix,
 		maxBytes: maxBytes,
@@ -66,7 +69,8 @@ func newRotatingFileWriterWithBytes(dir, prefix string, maxBytes int64, now func
 	return w, nil
 }
 
-func (w *rotatingFileWriter) Write(p []byte) (int, error) {
+// Write writes bytes to the active log file, rotating on date rollover or size limit.
+func (w *RotatingFileWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -90,13 +94,14 @@ func (w *rotatingFileWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *rotatingFileWriter) Close() error {
+// Close closes the currently open log file.
+func (w *RotatingFileWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.closeCurrentLocked()
 }
 
-func (w *rotatingFileWriter) closeCurrentLocked() error {
+func (w *RotatingFileWriter) closeCurrentLocked() error {
 	if w.file == nil {
 		return nil
 	}
@@ -105,7 +110,7 @@ func (w *rotatingFileWriter) closeCurrentLocked() error {
 	return err
 }
 
-func (w *rotatingFileWriter) openForDate(date string) error {
+func (w *RotatingFileWriter) openForDate(date string) error {
 	idx, found, err := w.findLatestIndex(date)
 	if err != nil {
 		return err
@@ -131,14 +136,14 @@ func (w *rotatingFileWriter) openForDate(date string) error {
 	return w.openFileLocked(date, idx)
 }
 
-func (w *rotatingFileWriter) rotateSizeLocked() error {
+func (w *RotatingFileWriter) rotateSizeLocked() error {
 	if err := w.closeCurrentLocked(); err != nil {
 		return err
 	}
 	return w.openFileLocked(w.currentDate, w.currentIndex+1)
 }
 
-func (w *rotatingFileWriter) openFileLocked(date string, index int) error {
+func (w *RotatingFileWriter) openFileLocked(date string, index int) error {
 	target := w.filePath(date, index)
 	f, err := os.OpenFile(target, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -158,7 +163,7 @@ func (w *rotatingFileWriter) openFileLocked(date string, index int) error {
 	return nil
 }
 
-func (w *rotatingFileWriter) filePath(date string, index int) string {
+func (w *RotatingFileWriter) filePath(date string, index int) string {
 	var name string
 	if index == 0 {
 		name = fmt.Sprintf("%s_%s.log", w.prefix, date)
@@ -168,7 +173,7 @@ func (w *rotatingFileWriter) filePath(date string, index int) string {
 	return filepath.Join(w.dir, name)
 }
 
-func (w *rotatingFileWriter) findLatestIndex(date string) (int, bool, error) {
+func (w *RotatingFileWriter) findLatestIndex(date string) (int, bool, error) {
 	entries, err := os.ReadDir(w.dir)
 	if err != nil {
 		return 0, false, fmt.Errorf("read log directory %q: %w", w.dir, err)
@@ -207,35 +212,4 @@ func (w *rotatingFileWriter) findLatestIndex(date string) (int, bool, error) {
 	}
 
 	return maxIdx, found, nil
-}
-
-func newAppLogger(cfg config, console io.Writer, now func() time.Time) (*slog.Logger, io.Closer, error) {
-	fileWriter, err := newRotatingFileWriter(cfg.appLogDir, defaultAppLogPrefix, cfg.appLogMaxSizeMB, now)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	var output io.Writer = fileWriter
-	if console != nil {
-		output = io.MultiWriter(console, fileWriter)
-	}
-
-	opts := &slog.HandlerOptions{
-		Level: cfg.appLogLevel,
-	}
-
-	var handler slog.Handler
-	if cfg.appLogFormat == "json" {
-		handler = slog.NewJSONHandler(output, opts)
-	} else {
-		opts.ReplaceAttr = func(_ []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
-				return slog.String(slog.TimeKey, a.Value.Time().Format(timeFormat))
-			}
-			return a
-		}
-		handler = slog.NewTextHandler(output, opts)
-	}
-
-	return slog.New(handler), fileWriter, nil
 }
