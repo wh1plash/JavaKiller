@@ -1,0 +1,16 @@
+# Compiled binaries
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test and coverage artifacts
+*.test
+*.out
+
+# Environment / secrets
+.env
+
+# Application logs
+logs/
+*.log
